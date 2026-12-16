@@ -43,8 +43,8 @@ public class KeyUsesScreenTest {
         // view tag keeps the audit identity (Row.index)
         assertEquals("#1 · 128/4",((TextView)root.findViewWithTag("keyuses.number.65")).getText().toString());
         assertEquals("#32 · 128/4",((TextView)root.findViewWithTag("keyuses.number.96")).getText().toString());
-        assertChip(root,1,"RE-USED ×4",Design.RISK);assertChip(root,2,"RE-USED ×1",Design.WARN);
-        assertChip(root,3,"AT RISK",Design.RISK);assertChip(root,4,"Used · 999,999",Design.OK);
+        assertChip(root,1,"RE-USED ×4",Design.RISK);assertChip(root,2,"RE-USED ×1",Design.RISK);
+        assertChip(root,3,"AT RISK",Design.RISK);assertChip(root,4,"USED ×999,999",Design.WARN);
         noHorizontalScroll(root);
         for(int dp:new int[]{320,480,900}) {
             int width=Math.round(dp*activity.getResources().getDisplayMetrics().density);
@@ -68,11 +68,11 @@ public class KeyUsesScreenTest {
         MainActivity activity=Robolectric.buildActivity(MainActivity.class).get();
         List<KeyAudit.Row> rows=Arrays.asList(
             new KeyAudit.Row(1,"Mxunknown",0,0,0,false,false,0,KeyAudit.Family.CLASSIC,false,false),
-            new KeyAudit.Row(2,"Mxused",-1,35,40,false,false,0,KeyAudit.Family.BLOCK,false,true));
+            new KeyAudit.Row(2,"Mxused",-1,1,40,false,false,0,KeyAudit.Family.BLOCK,false,true));
         View root=build(activity,rows);
         assertChip(root,1,"Unknown",Design.WARN);
         // no local counter (a derived, not held, key) but public history known: judged on that
-        assertChip(root,2,"Used · 35",Design.OK);
+        assertChip(root,2,"USED 1",Design.OK);
         KeyAudit.Result result=new KeyAudit.Result(rows,KeyAudit.Verdict.OK,0,256,false,false);
         Method m=MainActivity.class.getDeclaredMethod("verdictCard",KeyAudit.Result.class);m.setAccessible(true);
         ViewGroup verdict=(ViewGroup)m.invoke(activity,result);
@@ -86,7 +86,7 @@ public class KeyUsesScreenTest {
      *  AuditSelection fails closed on it. */
     @Test public void derivedClassicKeyIsJudgedOnPublicEvidenceWithoutRecommendation()throws Exception {
         MainActivity activity=Robolectric.buildActivity(MainActivity.class).get();
-        List<KeyAudit.Row> rows=Arrays.asList(new KeyAudit.Row(1,"Mxclassic",-1,12,12,false,false,0,KeyAudit.Family.CLASSIC,false,true));
+        List<KeyAudit.Row> rows=Arrays.asList(new KeyAudit.Row(1,"Mxclassic",-1,1,12,false,false,0,KeyAudit.Family.CLASSIC,false,true));
         KeyAudit.Result result=new KeyAudit.Result(rows,KeyAudit.Verdict.OK,0,256,false,false);
         assertFalse(result.complete);assertTrue(result.publicComplete);
         Method m=MainActivity.class.getDeclaredMethod("verdictCard",KeyAudit.Result.class);m.setAccessible(true);
@@ -94,7 +94,36 @@ public class KeyUsesScreenTest {
         TextView title=(TextView)verdict.getChildAt(0);
         assertEquals(Copy.OK_TITLE,title.getText().toString());assertEquals(Design.OK,title.getCurrentTextColor());
         assertFalse(containsText(verdict,Copy.RECO_LABEL));
-        assertChip(build(activity,rows),1,"Used · 12",Design.OK);
+        assertChip(build(activity,rows),1,"USED 1",Design.OK);
+    }
+    /** R1: a single confirmed re-use is red, chip and verdict, and the copy no longer claims the
+     *  signatures are pruned/not public/latent. R2: 2+ signatures are amber, never green. */
+    @Test public void anyReuseIsRedAndTwoSignaturesAreNeverGreen()throws Exception {
+        MainActivity activity=Robolectric.buildActivity(MainActivity.class).get();
+        Method m=MainActivity.class.getDeclaredMethod("verdictCard",KeyAudit.Result.class);m.setAccessible(true);
+        List<KeyAudit.Row> reused=Arrays.asList(new KeyAudit.Row(1,"Mxreused",50,3,3,false,true,1,KeyAudit.Family.CLASSIC,true,true));
+        assertChip(build(activity,reused),1,"RE-USED ×1",Design.RISK);
+        ViewGroup red=(ViewGroup)m.invoke(activity,new KeyAudit.Result(reused,KeyAudit.Verdict.REUSE_RISK,1,256,false,false));
+        TextView redTitle=(TextView)red.getChildAt(0);
+        assertEquals(Copy.REUSE_RISK_TITLE,redTitle.getText().toString());assertEquals(Design.RISK,redTitle.getCurrentTextColor());
+        for(String stale:new String[]{"pruned","not public","latent","immediate loss","security margin"}) {
+            assertFalse(stale,containsText(red,stale));
+            assertFalse(stale,Copy.EXPLAIN_BODY.contains(stale));
+        }
+        assertTrue(containsText(red,"One re-use is enough to forge"));
+
+        List<KeyAudit.Row> twice=Arrays.asList(
+            new KeyAudit.Row(1,"Mxtwice",10,2,2,false,false,0,KeyAudit.Family.CLASSIC,true,true),
+            new KeyAudit.Row(2,"Mxonce",10,1,1,false,false,0,KeyAudit.Family.CLASSIC,true,true),
+            new KeyAudit.Row(3,"Mxnever",10,0,0,false,false,0,KeyAudit.Family.CLASSIC,true,true));
+        View table=build(activity,twice);
+        assertChip(table,1,"USED ×2",Design.WARN);assertChip(table,2,"USED 1",Design.OK);assertChip(table,3,"UNUSED",Design.OK);
+        KeyAudit.Result multi=new KeyAudit.Result(twice,KeyAudit.Verdict.MULTI_SIG,0,266,false,false);
+        assertEquals(1,multi.multiSigned);
+        ViewGroup amber=(ViewGroup)m.invoke(activity,multi);
+        TextView amberTitle=(TextView)amber.getChildAt(0);
+        assertEquals(Copy.MULTI_TITLE,amberTitle.getText().toString());assertEquals(Design.WARN,amberTitle.getCurrentTextColor());
+        assertTrue(containsText(amber,"nothing before Aug 2024"));
     }
     @Test public void invalidNodeCounterIsNeverCoercedToZero()throws Exception {
         Method m=MainActivity.class.getDeclaredMethod("exactInt",org.json.JSONObject.class,String.class,int.class);m.setAccessible(true);

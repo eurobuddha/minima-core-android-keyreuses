@@ -238,15 +238,15 @@ public class MainActivity extends AppCompatActivity {
                 title = Copy.REUSE_RISK_TITLE;
                 body = Copy.reuseRiskBody(num(r.worstReuse));
                 break;
-            case REUSE_WARN:
-                color = Design.WARN;
-                title = Copy.REUSE_WARN_TITLE;
-                body = Copy.reuseWarnBody(num(r.worstReuse));
-                break;
             case RISK_HEURISTIC:
                 color = Design.RISK;
                 title = Copy.RISK_TITLE;
                 body = Copy.RISK_BODY;
+                break;
+            case MULTI_SIG:
+                color = Design.WARN;
+                title = Copy.MULTI_TITLE;
+                body = Copy.multiBody(num(r.multiSigned));
                 break;
             case OK:
             default:
@@ -281,7 +281,7 @@ public class MainActivity extends AppCompatActivity {
         // Confirmed re-use gets the "why this happened" list; the advice there is migrate, not
         // resync better, so it deliberately does NOT show the keyuses recommendation
         // (index.html:288, :297).
-        if (r.verdict == KeyAudit.Verdict.REUSE_RISK || r.verdict == KeyAudit.Verdict.REUSE_WARN) {
+        if (r.verdict == KeyAudit.Verdict.REUSE_RISK) {
             card.addView(insetBlock(Copy.WHY_LABEL, Copy.WHY_LIST, false));
         } else if (r.verdict == KeyAudit.Verdict.RISK_HEURISTIC) {
             card.addView(insetBlock(Copy.HOW_LABEL, Copy.HOW_LIST, false));
@@ -491,13 +491,19 @@ public class MainActivity extends AppCompatActivity {
         final String label;
         final int fg, bg;
         // Public evidence decides the chip; a missing local counter shows as a dash, not Unknown.
+        // Any confirmed re-use is red; 2+ signatures without one are amber, never green.
         switch (r.reused ? KeyAudit.Status.REUSED : r.risk ? KeyAudit.Status.AT_RISK
-                : r.publicChecked ? KeyAudit.Status.OK : KeyAudit.Status.UNKNOWN) {
+                : !r.publicChecked ? KeyAudit.Status.UNKNOWN
+                : r.multiSigned() ? KeyAudit.Status.MULTI_SIG : KeyAudit.Status.OK) {
             case REUSED:
-                final boolean red = r.reuseCount > KeyAudit.REUSE_RED_ABOVE;
-                fg = red ? Design.RISK : Design.WARN;
-                bg = red ? Design.RISK_SOFT : Design.WARN_SOFT;
+                fg = Design.RISK;
+                bg = Design.RISK_SOFT;
                 label = "RE-USED" + (r.reuseCount > 0 ? " ×" + r.reuseCount : "");
+                break;
+            case MULTI_SIG:
+                fg = Design.WARN;
+                bg = Design.WARN_SOFT;
+                label = "USED ×" + num(r.sigs);
                 break;
             case AT_RISK:
                 fg = Design.RISK;
@@ -512,7 +518,7 @@ public class MainActivity extends AppCompatActivity {
             default:
                 fg = Design.OK;
                 bg = Design.OK_SOFT;
-                label = r.sigs > 0 ? "Used · " + num(r.sigs) : "Unused";
+                label = r.sigs > 0 ? "USED 1" : "UNUSED";
                 break;
         }
 

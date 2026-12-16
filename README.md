@@ -19,7 +19,11 @@ the two. It reports:
 - **AT RISK** (heuristic) — the chain shows more signatures than your node's counter, so the node is
   re-issuing leaves it already spent.
 - **RE-USED ×N** (definitive) — the address appears in the witness-confirmed reuse database, where
-  one leaf public key was seen signing more than one distinct transaction.
+  one leaf public key was seen signing more than one distinct transaction. Always red, at any N: one
+  re-use is enough to forge (a FutureCash stake was stolen that way on 16 Dec 2026).
+- **USED ×N** (amber, N ≥ 2) — signed in 2 or more blocks with no confirmed re-use. Not proven safe:
+  the witness archive cannot see every past signature (nothing before Aug 2024). Exactly one
+  signature shows green **USED 1**.
 - the safe `keyuses` value to pass on your next seed re-sync.
 
 The two signals are deliberately kept apart: the heuristic is derived from spend-blocks, which

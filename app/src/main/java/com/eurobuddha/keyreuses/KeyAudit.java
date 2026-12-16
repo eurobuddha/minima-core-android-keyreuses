@@ -29,8 +29,9 @@ public final class KeyAudit {
     /** Safety margin added to the recommended keyuses (index.html:155). */
     public static final int KEYUSES_MARGIN = 256;
 
-    /** Reuse depth above which the verdict escalates from amber to red (index.html:270, :333). */
-    public static final int REUSE_RED_ABOVE = 3;
+    /** On-chain signature count from which an address is no longer shown green: the witness
+     *  archive cannot see every past signature, so 2+ signatures are not proven safe. */
+    public static final int MULTI_SIG_FROM = 2;
 
     /** How close to maxuses a key may get before we warn about exhaustion. See Result.exhaustion. */
     public static final int EXHAUSTION_SLACK = 1000;
@@ -118,13 +119,14 @@ public final class KeyAudit {
         OK,
         /** Chain shows more signatures than the node's counter on at least one key. */
         RISK_HEURISTIC,
-        /** Witness-confirmed reuse, worst depth <= REUSE_RED_ABOVE. */
-        REUSE_WARN,
-        /** Witness-confirmed reuse, worst depth > REUSE_RED_ABOVE. */
-        REUSE_RISK
+        /** Witness-confirmed reuse at any depth: one re-use is enough to forge. Always red. */
+        REUSE_RISK,
+        /** No reuse and no heuristic risk, but at least one address signed MULTI_SIG_FROM+ times:
+         *  not proven safe, never green. */
+        MULTI_SIG
     }
 
-    public enum Status { OK, AT_RISK, REUSED, UNKNOWN }
+    public enum Status { OK, MULTI_SIG, AT_RISK, REUSED, UNKNOWN }
 
     /** One table row. */
     public static final class Row {
@@ -159,7 +161,13 @@ public final class KeyAudit {
         public Status status() {
             if (reused) return Status.REUSED;
             if (risk) return Status.AT_RISK;
-            return checked ? Status.OK : Status.UNKNOWN;
+            if (!checked) return Status.UNKNOWN;
+            return multiSigned() ? Status.MULTI_SIG : Status.OK;
+        }
+
+        /** Signed in 2+ blocks without confirmed reuse: amber, never green (see MULTI_SIG). */
+        public boolean multiSigned() {
+            return !reused && sigs >= MULTI_SIG_FROM;
         }
     }
 
@@ -177,20 +185,24 @@ public final class KeyAudit {
         public final boolean complete;
         public final boolean publicComplete;
         public final int classicKeys, blockKeys, unknownKeys;
+        /** Rows signed in 2+ blocks without confirmed reuse, for the MULTI_SIG verdict copy. */
+        public final int multiSigned;
 
         Result(List<Row> rows, Verdict verdict, long worstReuse, long recommendedKeyUses,
                boolean derivationMismatch, boolean exhaustion) {
-            int classic = 0, block = 0, unknown = 0;
+            int classic = 0, block = 0, unknown = 0, multi = 0;
             boolean all = !rows.isEmpty() && !derivationMismatch;
             boolean allPublic = all;
             for (Row row : rows) {
                 if (row.family == Family.CLASSIC) classic++;
                 else if (row.family == Family.BLOCK) block++;
                 else unknown++;
+                if (row.multiSigned()) multi++;
                 all &= row.checked;
                 allPublic &= row.publicChecked;
             }
             classicKeys = classic; blockKeys = block; unknownKeys = unknown;
+            multiSigned = multi;
             complete = all;
             publicComplete = allPublic;
             this.rows = rows;
@@ -283,12 +295,18 @@ public final class KeyAudit {
                             && d.hex.equalsIgnoreCase(u.address)));
         }
 
-        // Precedence: confirmed reuse beats the heuristic (index.html:269-326).
+        // Precedence: confirmed reuse (red, at ANY depth — one re-use is enough to forge; a
+        // FutureCash stake was stolen that way on 2026-12-16) > heuristic risk (red) > an address
+        // signed 2+ times (amber) > ok.
+        boolean anyMulti = false;
+        for (Row row : rows) anyMulti |= row.multiSigned();
         final Verdict verdict;
         if (anyReuse) {
-            verdict = worstReuse > REUSE_RED_ABOVE ? Verdict.REUSE_RISK : Verdict.REUSE_WARN;
+            verdict = Verdict.REUSE_RISK;
         } else if (anyRisk) {
             verdict = Verdict.RISK_HEURISTIC;
+        } else if (anyMulti) {
+            verdict = Verdict.MULTI_SIG;
         } else {
             verdict = Verdict.OK;
         }
